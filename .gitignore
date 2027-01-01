@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.zip
+*.log
+.DS_Store
+Thumbs.db
+
+# Original separate school backups (kept locally at root only)
+/FR IDIKU/
+/ICPS/

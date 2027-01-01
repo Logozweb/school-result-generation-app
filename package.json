@@ -1,0 +1,38 @@
+{
+  "name": "school-result-generation-app",
+  "version": "2.0.0",
+  "description": "Unified offline-ready Result Generation App supporting multiple schools (FR IDIKU Memorial College & Immaculate Conception Nur/Pry School)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win portable"
+  },
+  "build": {
+    "appId": "com.corperpaul.schoolresultapp",
+    "productName": "School Result Generation App",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "index.html",
+      "style.css",
+      "app.js",
+      "schools.js",
+      "assets/**/*",
+      "vendor/**/*"
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "icon": "assets/app-icon.png"
+    }
+  },
+  "author": "Corper Paul (07036953951)",
+  "private": true,
+  "devDependencies": {
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
+  }
+}

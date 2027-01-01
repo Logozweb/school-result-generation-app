@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>School Result Generation App</title>
+    <link rel="stylesheet" href="style.css">
+    <!-- Offline bundled libraries (no internet required) -->
+    <script src="vendor/xlsx.full.min.js"></script>
+    <script src="vendor/jspdf.umd.min.js"></script>
+    <script src="vendor/html2canvas.min.js"></script>
+    <script src="vendor/jszip.min.js"></script>
+    <script src="vendor/FileSaver.min.js"></script>
+    <script src="vendor/chart.umd.min.js"></script>
+    <script src="schools.js"></script>
+</head>
+<body>
+    <!-- Off-screen A4 render container for crisp PDF capture -->
+    <div id="hidden-render" aria-hidden="true">
+        <div id="popup-container1">
+            <div id="popup-content"></div>
+        </div>
+    </div>
+
+    <div id="main-content">
+        <!-- Branded Header with School Switcher -->
+        <header class="app-header">
+            <div class="brand-group">
+                <img id="school-logo-preview" class="brand-logo" src="assets/schools/fr-idiku/logo.png" alt="School Logo">
+                <div class="brand-text">
+                    <h1 id="app-title">FR IDIKU RESULT GENERATION APP</h1>
+                    <p id="app-subtitle" class="brand-subtitle">CATHOLIC DIOCESE OF OGOJA • BUNYIA IRRUAN BOKI</p>
+                </div>
+            </div>
+            <div class="header-controls">
+                <div class="school-switcher">
+                    <label for="school-select">School</label>
+                    <select id="school-select" aria-label="Select School"></select>
+                </div>
+                <button type="button" id="btn-settings" class="btn-outline">⚙ Settings</button>
+                <button type="button" id="btn-reload" class="btn-secondary">⟳ Reload</button>
+            </div>
+        </header>
+
+        <!-- Term Metadata & File Upload -->
+        <section class="card">
+            <div class="form-grid">
+                <div class="field">
+                    <label for="sessionYear">Academic Session</label>
+                    <input type="text" id="sessionYear" placeholder="e.g. 2025/2026">
+                </div>
+                <div class="field">
+                    <label for="termSession">Term</label>
+                    <select id="termSession">
+                        <option value="FIRST TERM">FIRST TERM</option>
+                        <option value="SECOND TERM">SECOND TERM</option>
+                        <option value="THIRD TERM">THIRD TERM</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="class1">Class</label>
+                    <input type="text" id="class1" placeholder="e.g. JSS 1A or Primary 4A">
+                </div>
+                <div class="field">
+                    <label for="vacationDate">Date of Vacation</label>
+                    <input type="date" id="vacationDate">
+                </div>
+                <div class="field">
+                    <label for="resumptionDate">Date of Resumption</label>
+                    <input type="date" id="resumptionDate">
+                </div>
+                <div class="field field-wide">
+                    <label for="excelFile">Upload Student Excel Workbook (.xlsx / .xls — multi-sheet supported)</label>
+                    <input type="file" id="excelFile" accept=".xlsx,.xls">
+                </div>
+            </div>
+        </section>
+
+        <!-- Result History Bar -->
+        <section class="card">
+            <div class="toolbar-bar">
+                <div class="history-actions">
+                    <button type="button" id="btn-load-history">📂 Result History</button>
+                    <button type="button" id="btn-save-history" class="btn-success" disabled>💾 Save Current Class</button>
+                    <button type="button" id="btn-export-history" class="btn-outline">⤓ Backup History (JSON)</button>
+                    <button type="button" id="btn-import-history" class="btn-outline">⤒ Restore Backup</button>
+                    <input type="file" id="history-import-input" accept=".json" style="display:none;">
+                    <button type="button" id="btn-import-legacy" class="btn-outline" style="display:none;">↺ Import Legacy History</button>
+                </div>
+                <button type="button" id="btn-clear-history" class="btn-danger">🗑 Delete School History</button>
+            </div>
+            <ul id="history-list" class="history-list-ul" style="margin-top: 12px; display: none;"></ul>
+        </section>
+
+        <!-- Loaded Students Panel -->
+        <section class="card" id="student-list-container" style="display: none;">
+            <div class="list-header-row">
+                <h2>Students Loaded (<span id="active-class-label">—</span>)</h2>
+                <input type="text" id="student-search" placeholder="Search student name...">
+            </div>
+
+            <div class="toolbar">
+                <button type="button" id="btn-download-all">📄 Download All (Single PDF)</button>
+                <button type="button" id="btn-download-zip" class="btn-info">🗂 Download All (ZIP of PDFs)</button>
+                <button type="button" id="btn-add-student" class="btn-success">＋ Add Student</button>
+                <button type="button" id="btn-boost-scores" class="btn-warning">▲ Boost Scores</button>
+                <button type="button" id="btn-undo-boost" class="btn-outline" disabled>↩ Undo Boost</button>
+                <button type="button" id="btn-pass-fail" class="btn-secondary">📋 Pass/Fail List</button>
+                <button type="button" id="btn-export-csv" class="btn-info">📊 Export CSV</button>
+                <button type="button" id="btn-analytics" class="btn-purple">📈 Analytics</button>
+            </div>
+
+            <div class="status-badges">
+                <span class="badge badge-total">Total: <span id="count-total">0</span></span>
+                <span class="badge badge-pass">Pass (≥<span id="label-pass-cut">50</span>%): <span id="count-pass">0</span></span>
+                <span class="badge badge-weak">Weak Pass (≥<span id="label-weak-cut">40</span>%): <span id="count-weak">0</span></span>
+                <span class="badge badge-fail">Fail (&lt;<span id="label-fail-cut">40</span>%): <span id="count-fail">0</span></span>
+            </div>
+
+            <ul id="student-list" class="student-list-ul"></ul>
+        </section>
+    </div>
+
+    <!-- Generic Modal (Result Preview / Analytics) -->
+    <div id="popup-overlay" class="modal-overlay" role="dialog" aria-modal="true">
+        <div class="modal-box">
+            <div class="modal-header">
+                <h2 id="popup-title">Result Preview</h2>
+                <div style="display:flex; gap:8px; align-items:center;">
+                    <button type="button" id="btn-popup-edit" class="btn-outline btn-sm" style="display:none;">✎ Edit Student</button>
+                    <button type="button" id="btn-popup-pdf" class="btn-sm" style="display:none;">⬇ Download PDF</button>
+                    <button type="button" class="modal-close" data-close-modal="popup-overlay" aria-label="Close">✖</button>
+                </div>
+            </div>
+            <div class="modal-body" id="popup-body"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" data-close-modal="popup-overlay">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit / Add Student Modal -->
+    <div id="edit-overlay" class="modal-overlay" role="dialog" aria-modal="true">
+        <div class="modal-box modal-box-md">
+            <div class="modal-header">
+                <h2 id="edit-modal-title">Edit Student</h2>
+                <button type="button" class="modal-close" data-close-modal="edit-overlay" aria-label="Close">✖</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-grid" style="margin-bottom: 14px;">
+                    <div class="field">
+                        <label for="edit-name">Student Name</label>
+                        <input type="text" id="edit-name">
+                    </div>
+                    <div class="field">
+                        <label for="edit-gender">Gender</label>
+                        <select id="edit-gender">
+                            <option value="MALE">MALE</option>
+                            <option value="FEMALE">FEMALE</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                    <h4 style="margin:0;">Subjects & Scores (Test 0–30, Exam 0–70)</h4>
+                    <button type="button" id="btn-add-subject-row" class="btn-outline btn-sm">＋ Add Subject</button>
+                </div>
+                <div id="edit-subjects"></div>
+
+                <h4 style="margin:14px 0 4px 0;">Affective Domain (Optional Ratings)</h4>
+                <div id="edit-affective" class="domain-editor-grid"></div>
+
+                <h4 style="margin:14px 0 4px 0;">Psychomotor Domain (Optional Ratings)</h4>
+                <div id="edit-psychomotor" class="domain-editor-grid"></div>
+
+                <div class="form-grid" style="margin-top: 14px;">
+                    <div class="field">
+                        <label for="edit-teacher-comment">Custom Class Teacher's Comment (leave blank for auto)</label>
+                        <input type="text" id="edit-teacher-comment" placeholder="Auto-generated if blank">
+                    </div>
+                    <div class="field">
+                        <label id="edit-head-comment-label" for="edit-head-comment">Custom Principal's Comment (leave blank for auto)</label>
+                        <input type="text" id="edit-head-comment" placeholder="Auto-generated if blank">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" data-close-modal="edit-overlay">Cancel</button>
+                <button type="button" id="btn-save-student" class="btn-success">Save Student</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Pass/Fail List Modal -->
+    <div id="passfail-overlay" class="modal-overlay" role="dialog" aria-modal="true">
+        <div class="modal-box modal-box-md">
+            <div class="modal-header">
+                <h2>Pass / Weak Pass / Fail Summary</h2>
+                <div style="display:flex; gap:8px; align-items:center;">
+                    <button type="button" id="btn-export-passfail-excel" class="btn-success btn-sm">Export to Excel</button>
+                    <button type="button" class="modal-close" data-close-modal="passfail-overlay" aria-label="Close">✖</button>
+                </div>
+            </div>
+            <div class="modal-body" id="passFailContent"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" data-close-modal="passfail-overlay">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Multi-Sheet Excel Picker Modal -->
+    <div id="sheet-picker-overlay" class="modal-overlay" role="dialog" aria-modal="true">
+        <div class="modal-box modal-box-sm">
+            <div class="modal-header">
+                <h3>Select Worksheet to Import</h3>
+                <button type="button" class="modal-close" data-close-modal="sheet-picker-overlay" aria-label="Close">✖</button>
+            </div>
+            <div class="modal-body">
+                <p style="margin-top:0; color:var(--muted);">This Excel workbook contains multiple sheets. Choose the class sheet to load:</p>
+                <div class="field">
+                    <label for="sheet-picker-select">Worksheet</label>
+                    <select id="sheet-picker-select"></select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" data-close-modal="sheet-picker-overlay">Cancel</button>
+                <button type="button" id="btn-confirm-sheet" class="btn-success">Import Selected Sheet</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Excel Upload Validation Errors Modal -->
+    <div id="upload-error-overlay" class="modal-overlay" role="dialog" aria-modal="true">
+        <div class="modal-box modal-box-md">
+            <div class="modal-header">
+                <h3 style="color:#c0392b;">Excel Upload — Fix These Issues</h3>
+                <button type="button" class="modal-close" data-close-modal="upload-error-overlay" aria-label="Close">✖</button>
+            </div>
+            <div class="modal-body">
+                <p style="margin-top:0; color:var(--muted);">Your previously loaded class (if any) was preserved. Each item lists the exact Excel row, column header, and letter:</p>
+                <div id="upload-error-list" style="border:1px solid var(--border); border-radius:8px; padding:12px 16px; background:#fafafa;"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" data-close-modal="upload-error-overlay">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Name Corrections Modal -->
+    <div id="name-correction-overlay" class="modal-overlay" role="dialog" aria-modal="true">
+        <div class="modal-box modal-box-sm">
+            <div class="modal-header">
+                <h3>Name Corrections Matched</h3>
+                <button type="button" class="modal-close" data-close-modal="name-correction-overlay" aria-label="Close">✖</button>
+            </div>
+            <div class="modal-body">
+                <p style="margin-top:0; color:var(--muted);">These students were matched to a slightly different spelling from the previous term:</p>
+                <div id="name-correction-list"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" data-close-modal="name-correction-overlay">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-overlay" class="modal-overlay" role="dialog" aria-modal="true">
+        <div class="modal-box modal-box-sm">
+            <div class="modal-header">
+                <h3 id="settings-title">School Settings</h3>
+                <button type="button" class="modal-close" data-close-modal="settings-overlay" aria-label="Close">✖</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-grid">
+                    <div class="field">
+                        <label for="setting-pass">Pass Threshold (%)</label>
+                        <input type="number" id="setting-pass" min="1" max="100" step="1">
+                    </div>
+                    <div class="field">
+                        <label for="setting-weak">Weak Pass Threshold (%)</label>
+                        <input type="number" id="setting-weak" min="0" max="99" step="1">
+                    </div>
+                    <div class="field field-wide">
+                        <label for="setting-cumulative">Cumulative Formula (3rd Term)</label>
+                        <select id="setting-cumulative">
+                            <option value="equal-3term">Equal-weight average: (Term 1 + Term 2 + Term 3) / 3 (Recommended)</option>
+                            <option value="legacy-running">Legacy running average: (Term 2 Cumulative + Term 3) / 2</option>
+                        </select>
+                    </div>
+                    <div class="field field-wide">
+                        <label for="setting-pdf-quality">PDF Image Quality (<span id="setting-pdf-quality-val">0.85</span>)</label>
+                        <input type="range" id="setting-pdf-quality" min="0.65" max="0.98" step="0.05">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-outline" id="btn-reset-settings">Reset Defaults</button>
+                <button type="button" class="btn-secondary" data-close-modal="settings-overlay">Cancel</button>
+                <button type="button" class="btn-success" id="btn-save-settings">Save Settings</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Loading Progress Overlay -->
+    <div id="loadingOverlay" aria-live="polite">
+        <div id="loadingText" style="font-size:1.25rem; font-weight:700; margin-bottom:16px;">Preparing Results...</div>
+        <div class="loader"></div>
+        <div class="progress-track">
+            <div id="progressFill"></div>
+        </div>
+        <div id="progressText" style="margin-top:10px; font-size:0.95rem;">0%</div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast-container" aria-live="polite">
+        <div id="toast-message"></div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
